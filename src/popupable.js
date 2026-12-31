@@ -621,7 +621,7 @@
     if (typeof value === "string") return value
   }
 
-  const TEXT_SETTINGS = ["src", "title", "description", "content", "anim", "poster", "attr", "thumb", "order", "type"]
+  const TEXT_SETTINGS = ["src", "title", "description", "content", "anim", "poster", "attr", "thumb", "order", "type", "compare"]
   const FLAG_SETTINGS = ["transparent", "zoomable", "maintain-aspect", "no-upscale", "counter", "thumbnails", "looping", "fixed-content-height"]
 
   function elementSettings(element, defaults = {}) {
@@ -752,6 +752,66 @@
     const { hideSource, styles, close } = popupableAnimTypes[animationName]
     if (hasSource || !(hideSource || styles || close)) return animationName
     return popupableAnimTypes[close?.fallback] ? close.fallback : "pop"
+  }
+
+  function createCompare() {
+    const compare = document.createElement("div")
+    compare.className = "popupable-compare"
+    const image = new Image()
+    image.className = "popupable-compare-image"
+    const handle = document.createElement("div")
+    handle.className = "popupable-compare-handle"
+    handle.innerHTML = `<div class="popupable-compare-grip"><svg width="24px" height="24px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"/></svg></div>`
+    handle.tabIndex = 0
+    handle.setAttribute("role", "slider")
+    handle.setAttribute("aria-label", "Compare images")
+    handle.setAttribute("aria-valuemin", 0)
+    handle.setAttribute("aria-valuemax", 100)
+    compare.append(image, handle)
+
+    let position, grabOffset = null
+
+    function setPosition(value) {
+      position = Math.min(100, Math.max(0, value))
+      compare.parentElement?.style.setProperty("--popupable-compare-position", position + "%")
+      handle.setAttribute("aria-valuenow", Math.round(position))
+    }
+
+    function release(e) {
+      if (grabOffset === null) return
+      e.stopPropagation()
+      grabOffset = null
+    }
+
+    handle.addEventListener("mousedown", e => e.preventDefault())
+    handle.addEventListener("pointerdown", e => {
+      if (e.button !== 0) return
+      e.stopPropagation()
+      const rect = compare.getBoundingClientRect()
+      grabOffset = e.clientX - (rect.left + rect.width * position / 100)
+      handle.setPointerCapture(e.pointerId)
+    })
+    handle.addEventListener("pointermove", e => {
+      if (grabOffset === null) return
+      e.stopPropagation()
+      const rect = compare.getBoundingClientRect()
+      setPosition((e.clientX - grabOffset - rect.left) / rect.width * 100)
+    })
+    handle.addEventListener("pointerup", release)
+    handle.addEventListener("pointercancel", release)
+    handle.addEventListener("keydown", e => {
+      if (handle.popupableHandleKey(e)) e.stopPropagation()
+    })
+    handle.popupableHandleKey = e => {
+      if (e.key === "ArrowLeft") setPosition(position - 5)
+      else if (e.key === "ArrowRight") setPosition(position + 5)
+      else if (e.key === "Home") setPosition(0)
+      else if (e.key === "End") setPosition(100)
+      else return false
+      return true
+    }
+
+    return { compare, image, setPosition }
   }
 
   function cloneElement(settings, { element: base, src: baseElementSrc }, isActiveClone) {
@@ -889,6 +949,21 @@
       source = clone
     }
 
+    let compare, compareImage
+    if (settings.compare && !video) {
+      const created = createCompare()
+      compare = created.compare
+      compareImage = created.image
+      compareImage.addEventListener("error", () => {
+        compare.remove()
+        cloneContainer.classList.remove("popupable-comparing")
+      })
+      if (isActiveClone) compareImage.src = settings.compare
+      cloneContainer.classList.add("popupable-comparing")
+      cloneContainer.prepend(compare)
+      created.setPosition(50)
+    }
+
     if (video && original?.tagName === "VIDEO" && base === original) {
       if (cloneIsVideo) clone.currentTime = original.currentTime
       wasPlaying = !original.paused
@@ -968,7 +1043,7 @@
       }
     }
 
-    const els = [clone, cloneLayer].filter(Boolean)
+    const els = [clone, cloneLayer, compareImage].filter(Boolean)
     const videoReady = Promise.all(els.filter(el => el.tagName === "VIDEO").map(el => {
       const metaPromise = new Promise(resolve => {
         if (el.readyState >= 1) return resolve()
@@ -1027,6 +1102,7 @@
         cloneLayer.src = originalLayerSrc
         if (cloneLayer.tagName === "VIDEO" && layerPosterSrc) cloneLayer.poster = layerPosterSrc
       }
+      if (compareImage) compareImage.src = settings.compare
       clone.popupableStartMirror?.()
       cloneLayer?.popupableStartMirror?.()
     }
@@ -1042,6 +1118,7 @@
       released = true
       decodePromise = null
       cloneContainer.classList.add("popupable-clone-loading")
+      compareImage?.removeAttribute("src")
       if (clone.tagName === "VIDEO") {
         if (!clone.paused) clone.pause()
         clone.removeAttribute("src")
@@ -1098,6 +1175,7 @@
       cloneContainer,
       clone,
       cloneLayer,
+      compare,
       maintainAspect: settings.maintainAspect,
       noUpscale: settings.noUpscale,
       counter: settings.counter,
@@ -2074,7 +2152,10 @@
         current.cloneContainer.style.transition = null
       }
 
-      const render = () => current.cloneContainer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
+      const render = () => {
+        current.cloneContainer.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
+        current.compare?.style.setProperty("--popupable-compare-scale", 1 / scale)
+      }
 
       const clamp = value => Math.min(maxScale, Math.max(minScale, value))
 
@@ -2091,6 +2172,7 @@
           render()
         }
         current.cloneContainer.style.transition = "none"
+        current.compare?.classList.add("popupable-compare-direct")
       }
 
       function zoomAt(targetScale, centerX, centerY) {
@@ -2178,6 +2260,8 @@
         current.cloneContainer.style.transitionDuration = returnDuration + "ms"
         current.cloneContainer.style.transform = null
         current.cloneContainer.style.translate = null
+        current.compare?.classList.remove("popupable-compare-direct")
+        current.compare?.style.removeProperty("--popupable-compare-scale")
         clearTimeout(current._zoomedClassTimer)
         current._zoomedClassTimer = setTimeout(() => {
           current.cloneContainer.classList.remove("popupable-zoomed")
@@ -2473,6 +2557,7 @@
     if (e.type !== "keydown") return
     capturedKeys.add(e.code)
     blockKeys(e)
+    if (e.composedPath()[0].popupableHandleKey?.(e)) return
     if (activePopup.popup.classList.contains("popupable-open")) activePopup.handleKey?.(e)
     handleCloseKey(e)
   }

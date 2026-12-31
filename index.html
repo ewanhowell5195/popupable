@@ -1432,6 +1432,29 @@
     </section>
 
     <section>
+      <h2>Image comparison</h2>
+      <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">Uses <code>data-popupable-compare</code>. The image is on the right, the one it is compared with is on the left. The second has a hi-res source, the third is zoomable.</p>
+
+      <div class="row">
+        <img src="https://picsum.photos/id/1015/1024/768" class="gallery-thumb" data-popupable data-popupable-compare="https://picsum.photos/id/1015/1024/768?grayscale">
+        <img src="https://picsum.photos/id/1016/300/200" class="gallery-thumb" data-popupable data-popupable-src="https://picsum.photos/id/1016/1500/1000" data-popupable-compare="https://picsum.photos/id/1016/1500/1000?grayscale">
+        <img src="https://picsum.photos/id/1018/1024/768" class="gallery-thumb" data-popupable data-popupable-zoomable data-popupable-compare="https://picsum.photos/id/1018/1024/768?grayscale">
+      </div>
+    </section>
+
+    <section>
+      <h2>Image comparison in a gallery</h2>
+      <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">The handle moves the comparison, dragging anywhere else still swipes.</p>
+
+      <div class="row" data-popupable-group="compare-gallery" data-popupable-counter data-popupable-thumbnails>
+        <img src="https://picsum.photos/id/1036/1024/768" class="gallery-thumb" data-popupable>
+        <img src="https://picsum.photos/id/1039/1024/768" class="gallery-thumb" data-popupable data-popupable-compare="https://picsum.photos/id/1039/1024/768?grayscale" data-popupable-title="Compared" data-popupable-description="Drag the handle">
+        <img src="https://picsum.photos/id/1043/1024/768" class="gallery-thumb" data-popupable data-popupable-compare="https://picsum.photos/id/1043/1024/768?blur=5">
+        <img src="https://picsum.photos/id/1044/1024/768" class="gallery-thumb" data-popupable>
+      </div>
+    </section>
+
+    <section>
       <h2>Opened from code</h2>
       <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">Uses <code>popupable.open()</code>. None of these images are marked with <code>data-popupable</code>.</p>
 
@@ -1606,6 +1629,7 @@
 
       const openImages = Array.from(document.querySelectorAll("#open-tests img"))
       const openItems = [1050, 1051, 1052].map(id => ({ src: picture(id, 1500, 1000), title: `Image ${id}` }))
+      openItems[1].compare = picture(1051, 1500, 1000, "?grayscale")
       for (const [i, img] of openImages.entries()) {
         img.addEventListener("click", () => popupable.open(openItems, { index: i, from: img, counter: true, thumbnails: true }))
       }
@@ -1649,6 +1673,7 @@
       }
       const hostileImages = Array.from(document.querySelectorAll("#hostile-tests img"))
       const hostileItems = [1055, 1056, 1057].map(id => ({ src: picture(id, 1500, 1000), title: `Image ${id}` }))
+      hostileItems[1].compare = picture(1056, 1500, 1000, "?grayscale")
       for (const [i, img] of hostileImages.entries()) {
         img.addEventListener("click", () => {
           document.head.append(hostileCss)

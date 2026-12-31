@@ -18,6 +18,7 @@ Just add `data-popupable` to any image!
 * Gallery groups with swipe, scroll, keyboard, and button navigation
 * Supports images, videos, and live-mirrored canvases
 * Thumbnail strip and image counter
+* Compare two images with a draggable slider
 * Pinch-to-zoom on touch, with optional click/tap-to-zoom support
 * Checkerboard background for transparent images
 * Attribute inheritance - set options on a parent to apply to all children
@@ -55,6 +56,7 @@ Close by clicking again, or pressing Escape, Backspace, or Delete.
 |---|---|
 | `data-popupable` | Required. Marks an image as openable. Optionally set a value to give the popup a CSS `id`. |
 | `data-popupable-src="url"` | A different image to display when the popup is open, e.g. a higher resolution version. |
+| `data-popupable-compare="url"` | An image to compare this one with, using a draggable slider. See [Image comparison](#image-comparison). |
 | `data-popupable-title="text"` | Title text shown alongside the image. |
 | `data-popupable-description="text"` | Description text shown alongside the image. |
 | `data-popupable-content="selector"` | Element whose markup is shown as the popup content: an id (with or without `#`), a CSS selector, or the keywords `next`/`prev` for the next/previous sibling element. Replaces `data-popupable-title` and `data-popupable-description` when present. |
@@ -111,6 +113,16 @@ Use `data-popupable-src` to display a different (e.g. higher resolution) image w
 ```html
 <img src="thumbnail.jpg" data-popupable data-popupable-src="full-res.jpg">
 ```
+
+### Image comparison
+
+Use `data-popupable-compare` to compare the image with another one. The image is shown on the right of the handle, and the one it is compared with on the left:
+
+```html
+<img src="after.jpg" data-popupable data-popupable-compare="before.jpg">
+```
+
+Drag the handle to move it, or focus it and use `←`, `→`, `Home`, and `End`. It works with zoom and in galleries. The compared image fills the same area, and is cropped if its shape is different. It has no effect on videos.
 
 ### Transparent images
 
@@ -449,6 +461,7 @@ popupable.open({ src: "photo.jpg", title: "Sunset" })
 popupable.open([
   { src: "photo1.jpg", thumb: "photo1-small.jpg" },
   { src: "photo2.jpg", title: "Sunset", description: "Taken in July 2024" },
+  { src: "after.jpg", compare: "before.jpg" },
   document.querySelector("#photo")
 ], { index: 1, from: thumbnail, counter: true, thumbnails: true })
 ```

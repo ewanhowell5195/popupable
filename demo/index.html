@@ -471,6 +471,7 @@
           <li>Thumbnail strip and image counter</li>
           <li>Pinch-to-zoom on touch, with optional click/tap-to-zoom support</li>
           <li>Load a hi-res image on open</li>
+          <li>Compare two images with a draggable slider</li>
           <li>Checkerboard background for transparent images</li>
           <li>Attribute inheritance - set options on a parent to apply to all children</li>
           <li>Customizable via CSS variables</li>
@@ -586,6 +587,26 @@
                data-popupable-description="Click to enter the zoomed state. Scroll to adjust the zoom level. Click and drag to pan around.">
         </div>
         <pre>&lt;img src="image.webp" data-popupable data-popupable-zoomable&gt;</pre>
+      </div>
+
+      <div class="section">
+        <h2>Image Comparison</h2>
+        <p>Use <code>data-popupable-compare</code> to compare the image with another one. Drag the handle to slide between them. It works with zoom, and in galleries.</p>
+        <div class="image-grid" data-popupable-group="compare" data-popupable-counter data-popupable-zoomable>
+          <img src="https://picsum.photos/id/1036/1600/1200.webp" data-popupable
+               data-popupable-compare="https://picsum.photos/id/1036/1600/1200.webp?grayscale"
+               data-popupable-title="Black &amp; White / Colour">
+          <img src="https://picsum.photos/id/1043/1600/1200.webp" data-popupable
+               data-popupable-compare="https://picsum.photos/id/1043/1600/1200.webp?blur=6"
+               data-popupable-title="Blurred / Sharp">
+          <img src="https://picsum.photos/id/1044/1600/1200.webp" data-popupable
+               data-popupable-compare="https://picsum.photos/id/1044/160/120.webp"
+               data-popupable-title="Low Resolution / High Resolution">
+          <img src="https://picsum.photos/id/1047/1600/1200.webp" data-popupable
+               data-popupable-compare="https://picsum.photos/id/1047/1600/1200.webp?grayscale&amp;blur=3"
+               data-popupable-title="Black &amp; White, Blurred / Colour, Sharp">
+        </div>
+        <pre>&lt;img src="after.webp" data-popupable data-popupable-compare="before.webp"&gt;</pre>
       </div>
 
       <div class="section">
@@ -820,7 +841,8 @@
         </div>
         <pre>popupable.open([
   { src: "photo1.webp", title: "Mountain Lake" },
-  { src: "photo2.webp" }
+  { src: "photo2.webp" },
+  { src: "after.webp", compare: "before.webp" }
 ], { index: 1, from: thumbnail, counter: true, thumbnails: true })</pre>
         <h3 class="attr-heading">Adding more while it's open</h3>
         <p>Use <code>append()</code> to add images to an open gallery. This one starts with 3 images, and adds 3 more each time you reach the end, up to 18.</p>
