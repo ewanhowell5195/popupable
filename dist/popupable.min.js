@@ -1,6 +1,6 @@
 /*!
  * popupable
- * Version  : 1.12.0
+ * Version  : 1.12.1
  * License  : MPL-2.0
  * Copyright: 2026 Ewan Howell
  */
