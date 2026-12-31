@@ -5,6 +5,53 @@
   const sourceWidth = el => !el ? 0 : el.tagName === "CANVAS" ? el.width : el.naturalWidth || el.videoWidth || 0
   const sourceHeight = el => !el ? 0 : el.tagName === "CANVAS" ? el.height : el.naturalHeight || el.videoHeight || 0
 
+  function resolveObjectPosition(value, freeSpace) {
+    let offset = 0
+    for (const [, sign, number, unit] of value.matchAll(/([+-]?)\s*([\d.]+)(%|px)/g)) {
+      offset += (sign === "-" ? -1 : 1) * number * (unit === "%" ? freeSpace / 100 : 1)
+    }
+    return offset
+  }
+
+  function getInsetPicture(el) {
+    const naturalWidth = sourceWidth(el)
+    const naturalHeight = sourceHeight(el)
+    if (!naturalWidth || !naturalHeight || !el.offsetWidth || !el.offsetHeight) return null
+    const styles = getComputedStyle(el)
+    if (!["contain", "scale-down", "none"].includes(styles.objectFit)) return null
+
+    const edge = side => parseFloat(styles[`border${side}Width`]) + parseFloat(styles[`padding${side}`])
+    const edgeLeft = edge("Left")
+    const edgeTop = edge("Top")
+    const boxWidth = el.offsetWidth - edgeLeft - edge("Right")
+    const boxHeight = el.offsetHeight - edgeTop - edge("Bottom")
+    const containScale = Math.min(boxWidth / naturalWidth, boxHeight / naturalHeight)
+    const scale = styles.objectFit === "none" ? 1 : styles.objectFit === "scale-down" ? Math.min(1, containScale) : containScale
+    const width = naturalWidth * scale
+    const height = naturalHeight * scale
+    if (width > boxWidth - 1 && height > boxHeight - 1) return null
+
+    const [positionX, positionY] = styles.objectPosition.match(/calc\([^)]*\)|\S+/g)
+    const x = resolveObjectPosition(positionX, boxWidth - width)
+    const y = resolveObjectPosition(positionY, boxHeight - height)
+    const left = Math.max(0, x)
+    const top = Math.max(0, y)
+    const visibleWidth = Math.min(boxWidth, x + width) - left
+    const visibleHeight = Math.min(boxHeight, y + height) - top
+    if (visibleWidth <= 0 || visibleHeight <= 0) return null
+    const toPercent = (offset, freeSpace) => freeSpace ? offset / freeSpace * 100 + "%" : "50%"
+    const rect = el.getBoundingClientRect()
+    const scaleX = rect.width / el.offsetWidth
+    const scaleY = rect.height / el.offsetHeight
+    return {
+      left: rect.left + (edgeLeft + left) * scaleX,
+      top: rect.top + (edgeTop + top) * scaleY,
+      width: visibleWidth * scaleX,
+      height: visibleHeight * scaleY,
+      objectPosition: `${toPercent(x - left, visibleWidth - width)} ${toPercent(y - top, visibleHeight - height)}`
+    }
+  }
+
   let hapticLabel
   function triggerHaptic() {
     if (typeof navigator.vibrate === "function") {
@@ -148,7 +195,7 @@
       hideSource: true,
       crossfade: true,
       position(el) {
-        const rect = el.getBoundingClientRect()
+        const rect = (!activePopup.maintainAspect && getInsetPicture(el)) || el.getBoundingClientRect()
         const popupRect = activePopup.popup.getBoundingClientRect()
         return {
           top: rect.top - popupRect.top,
@@ -823,16 +870,20 @@
     const styles = frame && getComputedStyle(frame)
     const baseStyles = base === frame ? styles : base && getComputedStyle(base)
     const baseSrc = base !== original ? baseElementSrc : null
+    const frameInset = settings.maintainAspect ? null : getInsetPicture(frame)
+    const baseInset = base === frame || settings.maintainAspect ? frameInset : getInsetPicture(base)
 
     const cloneContainer = document.createElement("div")
     cloneContainer.className = "popupable-clone-container"
     if (settings.transparent) cloneContainer.classList.add("popupable-transparent")
     if (zoomable) cloneContainer.classList.add("popupable-zoomable")
     if (animation.styles && styles) {
-      cloneContainer.style.borderRadius = styles.borderRadius
-      cloneContainer.style.border = styles.border
-      cloneContainer.style.outline = styles.outline
-      cloneContainer.style.boxShadow = styles.boxShadow
+      if (!frameInset) {
+        cloneContainer.style.borderRadius = styles.borderRadius
+        cloneContainer.style.border = styles.border
+        cloneContainer.style.outline = styles.outline
+        cloneContainer.style.boxShadow = styles.boxShadow
+      }
       if (!animation.fade) {
         let inheritedOpacity = 1
         let opacityNode = frame
@@ -885,8 +936,8 @@
       if (baseStyles) clone.style.imageRendering = baseStyles.imageRendering
     }
     const baseIsMedia = ["IMG", "VIDEO", "CANVAS"].includes(base?.tagName)
-    clone.style.objectFit = baseIsMedia ? baseStyles.objectFit : "cover"
-    if (baseIsMedia) clone.style.objectPosition = baseStyles.objectPosition
+    clone.style.objectFit = baseIsMedia && !baseInset ? baseStyles.objectFit : "cover"
+    if (baseIsMedia) clone.style.objectPosition = baseInset?.objectPosition ?? baseStyles.objectPosition
     if (baseStyles) clone.style.background = baseStyles.background
     cloneContainer.append(clone)
     const captureAspect = el => {

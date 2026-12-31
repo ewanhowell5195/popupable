@@ -406,6 +406,8 @@ Animations with `styles: true` (built-in: `expand`) copy the following from the 
 * `box-shadow`
 * Effective `opacity` (cumulative through ancestors, so a thumbnail inside a half-transparent wrapper inherits the combined opacity). If the animation also has `fade: true`, opacity inheritance is skipped so the fade goes from `0`.
 
+Only `opacity` is copied when `object-fit` leaves empty space around the image.
+
 This is what makes the open animation feel continuous with the page. Animations without `styles: true` (built-ins: `pop`, `line`, `float`) skip this so they don't carry decorations they don't need.
 
 #### Custom animation styles
