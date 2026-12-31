@@ -857,7 +857,7 @@
     const baseCanvas = base !== original && base?.tagName === "CANVAS" ? base : null
     const cloneCanvas = baseCanvas || (base === original ? elementCanvas : null)
     const cloneSrc = cloneCanvas ? null : (baseSrc || elementSrc || popupableSrc)
-    const cloneIsVideo = !cloneCanvas && (VIDEO_EXTENSIONS.test(cloneSrc) || (base?.tagName === "VIDEO" && cloneSrc === elementSrc))
+    const cloneIsVideo = !cloneCanvas && (VIDEO_EXTENSIONS.test(cloneSrc) || (base?.tagName === "VIDEO" && cloneSrc === elementSrc) || (settings.type === "video" && cloneSrc === (popupableSrc || elementSrc)))
     const hasLayer = (popupableSrc && (elementSrc || elementCanvas)) || baseSrc || baseCanvas
 
     let clone, cloneLayer, source
@@ -905,7 +905,7 @@
     if (hasLayer) {
       const layerSrc = popupableSrc || elementSrc
       const layerCanvas = layerSrc ? null : elementCanvas
-      const layerIsVideo = !layerCanvas && (VIDEO_EXTENSIONS.test(layerSrc) || (video && layerSrc === elementSrc))
+      const layerIsVideo = !layerCanvas && (settings.type === "video" || VIDEO_EXTENSIONS.test(layerSrc) || (video && layerSrc === elementSrc))
       if (layerCanvas) {
         cloneLayer = createCanvasMirror(layerCanvas, { onResize: () => { captureAspect(cloneLayer); updateExpandedSize() } })
         cloneLayer.className = "popupable-clone-layer"
