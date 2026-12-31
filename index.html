@@ -1432,6 +1432,34 @@
     </section>
 
     <section>
+      <h2>Opened from code</h2>
+      <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">Uses <code>popupable.open()</code>. None of these images are marked with <code>data-popupable</code>.</p>
+
+      <div class="row" id="open-tests">
+        <img src="https://picsum.photos/id/1050/300/200" class="gallery-thumb">
+        <img src="https://picsum.photos/id/1051/300/200" class="gallery-thumb">
+        <img src="https://picsum.photos/id/1052/300/200" class="gallery-thumb">
+      </div>
+      <div class="row">
+        <button data-open="single">Single, no source element</button>
+        <button data-open="append">Gallery that adds slides as you reach the end</button>
+        <button data-open="goto">Gallery that jumps to slide 3</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Opened in a shadow root on a hostile page</h2>
+      <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">The page breaks every <code>div</code> and <code>img</code> it can reach, and has its own key shortcuts. Uses <code>root</code> and <code>captureKeys</code>, so neither should affect the popup. The counter should stay at 0 while it is open.</p>
+
+      <div class="row" id="hostile-tests">
+        <img src="https://picsum.photos/id/1055/300/200" class="gallery-thumb">
+        <img src="https://picsum.photos/id/1056/300/200" class="gallery-thumb">
+        <img src="https://picsum.photos/id/1057/300/200" class="gallery-thumb">
+      </div>
+      <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">Key presses the page saw: <span id="hostile-keys">0</span></p>
+    </section>
+
+    <section>
       <h2>Canvas (live, animated)</h2>
       <p style="margin: 0; font: 14px/1.3 system-ui; opacity: 0.8;">A <code>&lt;canvas&gt;</code> being redrawn every frame. The popup shows a live mirror, so the animation keeps running inside it.</p>
 
@@ -1570,6 +1598,67 @@
         video.removeAttribute("autoplay")
         video.pause()
         videoObserver.observe(video)
+      }
+    </script>
+
+    <script type="module">
+      const picture = (id, w, h, query = "") => `https://picsum.photos/id/${id}/${w}/${h}${query}`
+
+      const openImages = Array.from(document.querySelectorAll("#open-tests img"))
+      const openItems = [1050, 1051, 1052].map(id => ({ src: picture(id, 1500, 1000), title: `Image ${id}` }))
+      for (const [i, img] of openImages.entries()) {
+        img.addEventListener("click", () => popupable.open(openItems, { index: i, from: img, counter: true, thumbnails: true }))
+      }
+
+      const openButtons = {
+        single: () => popupable.open({ src: picture(1059, 1500, 1000), title: "No source element" }),
+        goto: () => popupable.open(openItems, { counter: true }).goTo(2),
+        append() {
+          let nextId = 1062
+          const popup = popupable.open([1060, 1061].map(id => ({ src: picture(id, 1500, 1000) })), { counter: true, thumbnails: true })
+          function addMore(e) {
+            if (e.detail.popup !== popup.element || popup.index < popup.length - 1 || nextId > 1070) return
+            popup.append([nextId, nextId + 1].map(id => ({ src: picture(id, 1500, 1000) })))
+            nextId += 2
+          }
+          document.addEventListener("popupable:switch", addMore)
+          document.addEventListener("popupable:close", () => document.removeEventListener("popupable:switch", addMore), { once: true })
+        }
+      }
+      for (const button of document.querySelectorAll("[data-open]")) {
+        button.addEventListener("click", openButtons[button.dataset.open])
+      }
+
+      const hostileCss = document.createElement("style")
+      hostileCss.textContent = `
+        div, img, svg { transform: rotate(3deg) !important; border: 5px solid red !important; opacity: 0.6 !important; position: static !important; }
+        .popupable-container { display: none !important; }
+      `
+      const host = document.createElement("popupable-host")
+      host.style.cssText = "all: initial; font-family: system-ui"
+      const root = host.attachShadow({ mode: "open" })
+      const link = document.createElement("link")
+      link.rel = "stylesheet"
+      link.href = "src/popupable.css"
+      root.append(link)
+      document.documentElement.append(host)
+
+      let hostileKeys = 0
+      function countKey() {
+        document.getElementById("hostile-keys").textContent = ++hostileKeys
+      }
+      const hostileImages = Array.from(document.querySelectorAll("#hostile-tests img"))
+      const hostileItems = [1055, 1056, 1057].map(id => ({ src: picture(id, 1500, 1000), title: `Image ${id}` }))
+      for (const [i, img] of hostileImages.entries()) {
+        img.addEventListener("click", () => {
+          document.head.append(hostileCss)
+          window.addEventListener("keydown", countKey, true)
+          popupable.open(hostileItems, { index: i, from: img, root, captureKeys: true, counter: true, thumbnails: true })
+          img.addEventListener("popupable:close", () => {
+            hostileCss.remove()
+            window.removeEventListener("keydown", countKey, true)
+          }, { once: true })
+        })
       }
     </script>
 

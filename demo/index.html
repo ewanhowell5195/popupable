@@ -358,6 +358,43 @@
       display: block;
     }
 
+    .more-tile {
+      position: relative;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .more-tile span {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+      background: #0008;
+      color: white;
+      font-size: 1.5rem;
+      font-weight: 500;
+      pointer-events: none;
+    }
+
+    .demo-button {
+      padding: 10px 20px;
+      border: none;
+      border-radius: 6px;
+      background: #2c3e50;
+      color: white;
+      font: inherit;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.2s ease;
+    }
+
+    .demo-button:hover {
+      background: #3498db;
+    }
+
     .attr-heading {
       margin-top: 20px;
       margin-bottom: 4px;
@@ -770,6 +807,32 @@
       </div>
 
       <div class="section">
+        <h2>Opening from Code</h2>
+        <p>Use <code>popupable.open()</code> to open images that aren't on the page. This gallery has 12 images, but only 4 of them are here.</p>
+        <div class="image-grid" id="code-gallery">
+          <img src="https://picsum.photos/id/1069/400/300.webp">
+          <img src="https://picsum.photos/id/1070/400/300.webp">
+          <img src="https://picsum.photos/id/1073/400/300.webp">
+          <div class="more-tile">
+            <img src="https://picsum.photos/id/1074/400/300.webp">
+            <span>+8</span>
+          </div>
+        </div>
+        <pre>popupable.open([
+  { src: "photo1.webp", title: "Mountain Lake" },
+  { src: "photo2.webp" }
+], { index: 1, from: thumbnail, counter: true, thumbnails: true })</pre>
+        <h3 class="attr-heading">Adding more while it's open</h3>
+        <p>Use <code>append()</code> to add images to an open gallery. This one starts with 3 images, and adds 3 more each time you reach the end, up to 18.</p>
+        <button class="demo-button" id="growing-gallery">Open growing gallery</button>
+        <pre>const popup = popupable.open(images, { counter: true })
+
+document.addEventListener("popupable:switch", () =&gt; {
+  if (popup.index === popup.length - 1) popup.append(moreImages)
+})</pre>
+      </div>
+
+      <div class="section">
         <h2>Customization Variables</h2>
         <p>Fine-tune the popup appearance with CSS variables.</p>
         <pre>&lt;style&gt;
@@ -826,6 +889,23 @@
         }
       })
     }
+
+    const codeIds = [1069, 1070, 1073, 1074, 1076, 1078, 1081, 1082, 1083, 1084, 119, 120]
+    const codeItems = codeIds.map(id => ({ src: `https://picsum.photos/id/${id}/1600/1200.webp`, thumb: `https://picsum.photos/id/${id}/400/300.webp` }))
+    for (const [index, from] of document.querySelectorAll("#code-gallery img").entries()) {
+      from.addEventListener("click", () => popupable.open(codeItems, { index, from, counter: true, thumbnails: true }))
+    }
+
+    document.getElementById("growing-gallery").addEventListener("click", () => {
+      const ids = [122, 128, 129, 130, 133, 134, 137, 141, 142, 143, 145, 146, 147, 149, 151, 152, 153, 154]
+      const nextItems = () => ids.splice(0, 3).map(id => ({ src: `https://picsum.photos/id/${id}/1600/1200.webp`, thumb: `https://picsum.photos/id/${id}/400/300.webp` }))
+      const popup = popupable.open(nextItems(), { counter: true, thumbnails: true })
+      function addMore() {
+        if (popup.index === popup.length - 1 && ids.length) popup.append(nextItems())
+      }
+      document.addEventListener("popupable:switch", addMore)
+      document.addEventListener("popupable:close", () => document.removeEventListener("popupable:switch", addMore), { once: true })
+    })
 
     const demoCanvases = [1, 2, 3, 4].map(i => {
       const canvas = document.getElementById(`demo-canvas-${i}`)

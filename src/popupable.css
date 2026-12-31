@@ -64,6 +64,20 @@
   initial-value: #fff;
 }
 
+:host {
+  --popupable-screen-padding: 40px;
+  --popupable-background: #000B;
+  --popupable-ui-background: #0008;
+  --popupable-blur: 6px;
+  --popupable-open-duration: .25s;
+  --popupable-open-easing: ease;
+  --popupable-switch-duration: .25s;
+  --popupable-switch-easing: ease;
+  --popupable-zoom-duration: .25s;
+  --popupable-zoom-easing: ease;
+  --popupable-text-color: #fff;
+}
+
 [data-popupable],
 [data-popupable] * {
   cursor: pointer !important;
@@ -515,7 +529,8 @@ video.popupable-clone:fullscreen {
 }
 
 @media (max-width: 768px) {
-  :root {
+  :root,
+  :host {
     --popupable-screen-padding: 14px;
   }
 

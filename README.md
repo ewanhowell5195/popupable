@@ -439,6 +439,72 @@ window.popupableAnimTypes.myAnim = {
 }
 ```
 
+### Opening from code
+
+Use `popupable.open(items, options)` to open images without any markup. Pass an array to open a gallery, or a single item to open it on its own:
+
+```js
+popupable.open({ src: "photo.jpg", title: "Sunset" })
+
+popupable.open([
+  { src: "photo1.jpg", thumb: "photo1-small.jpg" },
+  { src: "photo2.jpg", title: "Sunset", description: "Taken in July 2024" },
+  document.querySelector("#photo")
+], { index: 1, from: thumbnail, counter: true, thumbnails: true })
+```
+
+An item is an object with a `src`, or an element. Call it from a `click` listener rather than `pointerdown` or `mousedown`, or releasing the button will land on the popup.
+
+Any [setting](#settings) can be set on an item, or in the options to apply to every item. Names are the attribute without `data-popupable-`, in camelCase: `data-popupable-no-upscale` is `noUpscale`. Use `true` and `false` for settings without a value. `id` sets the [custom ID](#custom-ids). `content` also takes an element.
+
+| Option | Description |
+|---|---|
+| `index` | Which item to open first. Defaults to `0`. |
+| `from` | Element to animate from, usually the clicked thumbnail. It also receives the [events](#events). Without one, `expand` becomes `pop`, and events fire on `document`. |
+| `root` | An open shadow root to put the popup in. See [Isolating from the page](#isolating-from-the-page). |
+| `captureKeys` | Stops the page from seeing key presses while the popup is open. Load popupable before the page's own scripts (`document_start` in a browser extension), or listeners they add to `window` still run first. |
+
+It returns an object for controlling the popup:
+
+| Member | Description |
+|---|---|
+| `append(items)` | Adds an item, or an array of them, to the end of the gallery. |
+| `goTo(index)` | Switches to an item in the gallery. |
+| `close()` | Closes the popup. |
+| `index` | Index of the current item. |
+| `length` | Number of items. |
+| `element` | The popup container element. |
+| `closed` | Whether the popup has closed. |
+
+`append()` can be used to load more as the end gets close:
+
+```js
+const popup = popupable.open(images, { counter: true })
+
+document.addEventListener("popupable:switch", async () => {
+  if (!popup.closed && popup.index === popup.length - 1) popup.append(await loadMore())
+})
+```
+
+#### Isolating from the page
+
+On a page whose CSS you don't control, such as from a browser extension, put the popup in a shadow root with its own copy of the stylesheet:
+
+```js
+const host = document.createElement("div")
+host.style.all = "initial"
+const root = host.attachShadow({ mode: "open" })
+const link = document.createElement("link")
+link.rel = "stylesheet"
+link.href = "popupable.min.css"
+root.append(link)
+document.documentElement.append(host)
+
+popupable.open(images, { root, captureKeys: true })
+```
+
+Set [CSS variables](#customization) and the font on the host element.
+
 ### Events
 
 popupable dispatches CustomEvents on the source element a popup was opened from:

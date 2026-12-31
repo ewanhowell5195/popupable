@@ -71,7 +71,6 @@
   }
 
   function calcExpandedRect(clone) {
-    const original = clone.original
     const viewportWidth = visualViewport?.width || window.innerWidth
     const viewportHeight = visualViewport?.height || window.innerHeight
     const viewportOffsetTop = visualViewport?.offsetTop || 0
@@ -86,8 +85,8 @@
     const cloneMaxH = Math.max(0, maxH)
 
     let aspect
-    if (clone.maintainAspect) {
-      const rect = original.getBoundingClientRect()
+    if (clone.maintainAspect && clone.frame) {
+      const rect = clone.frame.getBoundingClientRect()
       aspect = rect.width / rect.height
     } else {
       const sw = sourceWidth(clone.source)
@@ -119,9 +118,8 @@
       finalW = finalH * aspect
     }
     if (clone.noUpscale) {
-      const noUpscaleSource = clone.cloneLayer || original
-      const sourceW = sourceWidth(noUpscaleSource)
-      const sourceH = sourceHeight(noUpscaleSource)
+      const sourceW = sourceWidth(clone.sizeSource)
+      const sourceH = sourceHeight(clone.sizeSource)
       if (sourceW && sourceH) {
         const effectiveSourceW = sourceW / viewportScale
         const effectiveSourceH = sourceH / viewportScale
@@ -352,7 +350,7 @@
     toOpen.state = "open"
     triggerHaptic()
     toOpen.openEventFired = true
-    toOpen.original.dispatchEvent(new CustomEvent("popupable:open", { bubbles: true, composed: true, detail: { popup: toOpen.popup } }))
+    emit(toOpen.original, "popupable:open", { popup: toOpen.popup })
 
     const { cloneContainer, popup, transition, group, listeners } = toOpen
 
@@ -385,6 +383,7 @@
         listener.target.addEventListener(listener.event, listener.func, listener.args)
       }
       toOpen.scheduleNavHide?.()
+      toOpen.applyPendingIndex?.()
     }
 
     if (transition.duration) {
@@ -405,12 +404,14 @@
         if (item._releaseTimer) { clearTimeout(item._releaseTimer); item._releaseTimer = null }
       }
     }
-    document.body.classList.add("popupable-block-touch")
-    setTimeout(() => document.body.classList.remove("popupable-block-touch"), 300)
+    if (!activePopup.root) {
+      document.body.classList.add("popupable-block-touch")
+      setTimeout(() => document.body.classList.remove("popupable-block-touch"), 300)
+    }
 
     const { cloneContainer, original, popup, transition, group, listeners, wasPlaying } = activePopup
 
-    original.classList.remove("popupable-loading")
+    unmarkSource(activePopup, "popupable-loading")
     popup.classList.remove("popupable-active")
     popup.classList.remove("popupable-open")
 
@@ -458,9 +459,9 @@
     transition.listener = e => {
       if (e && e.target !== e.currentTarget) return
       closingContainer.removeEventListener("transitionend", transition.listener)
-      original.classList.remove("popupable-hide")
-      original.classList.remove("popupable-source-open")
-      if (wasPlaying && original.tagName === "VIDEO") {
+      unmarkSource(check, "popupable-hide")
+      unmarkSource(check, "popupable-source-open")
+      if (wasPlaying && original?.tagName === "VIDEO") {
         if (isOriginalClone && closingClone.video && !closingClone.cloneLayer) {
           original.currentTime = closingClone.source.currentTime
         }
@@ -471,9 +472,8 @@
       }
       check.contentObserver?.disconnect()
       popup.remove()
-      if (check.openEventFired) {
-        original.dispatchEvent(new CustomEvent("popupable:close", { bubbles: true, composed: true, detail: { popup } }))
-      }
+      check.removed = true
+      if (check.openEventFired) emit(original, "popupable:close", { popup })
       if (check === activePopup) {
         enableScroll()
         previousPopup = activePopup
@@ -499,7 +499,8 @@
     const viewportOffsetLeft = visualViewport?.offsetLeft || 0
     const viewportScale = visualViewport?.scale || 1
 
-    document.documentElement.style.setProperty("--popupable-view-width", viewportWidth + "px")
+    const viewWidthTarget = activePopup.root ? activePopup.popup : document.documentElement
+    viewWidthTarget.style.setProperty("--popupable-view-width", viewportWidth + "px")
     activePopup.popup.style.setProperty("--popupable-vv-width", viewportWidth + "px")
     activePopup.popup.style.setProperty("--popupable-vv-height", viewportHeight + "px")
     activePopup.popup.style.setProperty("--popupable-vv-top", viewportOffsetTop + "px")
@@ -532,6 +533,35 @@
       }
       activePopup.contentContainer.style.height = contentAreaHeight(activePopup, active, uiScale) + "px"
     }
+  }
+
+  function emit(target, type, detail) {
+    (target ?? document).dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true, detail }))
+  }
+
+  const ROOTED_SOURCE_STYLES = {
+    "popupable-hide": ["visibility", "hidden"],
+    "popupable-loading": ["cursor", "wait"]
+  }
+
+  function markSource(state, name) {
+    if (!state.original) return
+    state.original.classList.add(name)
+    if (!state.root || !ROOTED_SOURCE_STYLES[name]) return
+    const [property, value] = ROOTED_SOURCE_STYLES[name]
+    const { style } = state.original
+    state.sourceStyles ??= new Map
+    if (!state.sourceStyles.has(name)) state.sourceStyles.set(name, [style.getPropertyValue(property), style.getPropertyPriority(property)])
+    style.setProperty(property, value, "important")
+  }
+
+  function unmarkSource(state, name) {
+    if (!state.original) return
+    state.original.classList.remove(name)
+    const previous = state.sourceStyles?.get(name)
+    if (!previous) return
+    state.sourceStyles.delete(name)
+    state.original.style.setProperty(ROOTED_SOURCE_STYLES[name][0], ...previous)
   }
 
   let shadowSheet
@@ -589,6 +619,38 @@
   function inheritStringAttr(element, attr) {
     const value = inheritAttr(element, attr)
     if (typeof value === "string") return value
+  }
+
+  const TEXT_SETTINGS = ["src", "title", "description", "content", "anim", "poster", "attr", "thumb", "order", "type"]
+  const FLAG_SETTINGS = ["transparent", "zoomable", "maintain-aspect", "no-upscale", "counter", "thumbnails", "looping", "fixed-content-height"]
+
+  function elementSettings(element, defaults = {}) {
+    const settings = {
+      item: element,
+      element,
+      id: element.dataset.popupable,
+      elementSrc: getElementSrc(element),
+      video: isVideo(element)
+    }
+    for (const name of TEXT_SETTINGS.concat(FLAG_SETTINGS)) {
+      const attr = `data-popupable-${name}`
+      const key = name.replace(/-./g, match => match[1].toUpperCase())
+      if (!ancestorClosest(element, `[${attr}]`)) settings[key] = defaults[key]
+      else settings[key] = TEXT_SETTINGS.includes(name) ? inheritStringAttr(element, attr) : inheritAttr(element, attr)
+    }
+    return settings
+  }
+
+  function itemSettings(item, defaults) {
+    if (item?.nodeType === 1) {
+      const settings = elementSettings(item, defaults)
+      if (!settings.elementSrc && !settings.src && item.tagName !== "CANVAS") throw new TypeError("popupable: the element passed to open() has no source")
+      return settings
+    }
+    if (typeof item?.src !== "string" || !item.src) throw new TypeError("popupable: every item needs a src")
+    const settings = { ...defaults, ...item, item, element: null, elementSrc: item.src, src: null }
+    settings.video = settings.type ? settings.type === "video" : VIDEO_EXTENSIONS.test(item.src)
+    return settings
   }
 
   function resolveProp(el, key) {
@@ -685,33 +747,35 @@
     return mirror
   }
 
-  function cloneElement(original, base = original) {
+  function resolveAnimation(name, hasSource) {
+    const animationName = popupableAnimTypes[name] ? name : "expand"
+    const { hideSource, styles, close } = popupableAnimTypes[animationName]
+    if (hasSource || !(hideSource || styles || close)) return animationName
+    return popupableAnimTypes[close?.fallback] ? close.fallback : "pop"
+  }
+
+  function cloneElement(settings, { element: base, src: baseElementSrc }, isActiveClone) {
     const cloneObj = { knownAspect: 0 }
-    const rawAnim = inheritAttr(original, "data-popupable-anim")
-    const animationName = popupableAnimTypes[rawAnim] ? rawAnim : "expand"
+    const { element: original, elementSrc, src: popupableSrc, title: popupableTitle, description: popupableDescription, zoomable, video } = settings
+    const animationName = resolveAnimation(settings.anim, !!base)
     const animation = popupableAnimTypes[animationName]
-    const popupableSrc = inheritStringAttr(original, "data-popupable-src")
-    const elementSrc = getElementSrc(original)
-    const popupableTitle = inheritStringAttr(original, "data-popupable-title")
-    const popupableDescription = inheritStringAttr(original, "data-popupable-description")
-    const zoomable = inheritAttr(original, "data-popupable-zoomable")
-    const styles = getComputedStyle(original)
-    const baseStyles = base === original ? styles : getComputedStyle(base)
-    const baseSrc = base !== original ? getElementSrc(base) : null
-    const isActiveClone = base === original
+    const frame = original ?? base
+    const styles = frame && getComputedStyle(frame)
+    const baseStyles = base === frame ? styles : base && getComputedStyle(base)
+    const baseSrc = base !== original ? baseElementSrc : null
 
     const cloneContainer = document.createElement("div")
     cloneContainer.className = "popupable-clone-container"
-    if (inheritAttr(original, "data-popupable-transparent")) cloneContainer.classList.add("popupable-transparent")
+    if (settings.transparent) cloneContainer.classList.add("popupable-transparent")
     if (zoomable) cloneContainer.classList.add("popupable-zoomable")
-    if (animation.styles) {
+    if (animation.styles && styles) {
       cloneContainer.style.borderRadius = styles.borderRadius
       cloneContainer.style.border = styles.border
       cloneContainer.style.outline = styles.outline
       cloneContainer.style.boxShadow = styles.boxShadow
       if (!animation.fade) {
         let inheritedOpacity = 1
-        let opacityNode = original
+        let opacityNode = frame
         while (opacityNode) {
           inheritedOpacity *= parseFloat(getComputedStyle(opacityNode).opacity) || 1
           if (opacityNode.parentElement) {
@@ -725,17 +789,15 @@
       }
     }
 
-    const video = isVideo(original)
     let wasPlaying = false
 
-    const posterAttr = inheritAttr(original, "data-popupable-poster")
-    const posterSrc = (typeof posterAttr === "string" ? posterAttr : null) || (original.tagName === "VIDEO" ? original.getAttribute("poster") : null)
+    const posterSrc = settings.poster || (original?.tagName === "VIDEO" ? original.getAttribute("poster") : null)
 
-    const elementCanvas = original.tagName === "CANVAS" ? original : null
-    const baseCanvas = base !== original && base.tagName === "CANVAS" ? base : null
+    const elementCanvas = original?.tagName === "CANVAS" ? original : null
+    const baseCanvas = base !== original && base?.tagName === "CANVAS" ? base : null
     const cloneCanvas = baseCanvas || (base === original ? elementCanvas : null)
     const cloneSrc = cloneCanvas ? null : (baseSrc || elementSrc || popupableSrc)
-    const cloneIsVideo = !cloneCanvas && (VIDEO_EXTENSIONS.test(cloneSrc) || (base.tagName === "VIDEO" && cloneSrc === elementSrc))
+    const cloneIsVideo = !cloneCanvas && (VIDEO_EXTENSIONS.test(cloneSrc) || (base?.tagName === "VIDEO" && cloneSrc === elementSrc))
     const hasLayer = (popupableSrc && (elementSrc || elementCanvas)) || baseSrc || baseCanvas
 
     let clone, cloneLayer, source
@@ -743,7 +805,7 @@
     if (cloneCanvas) {
       clone = createCanvasMirror(cloneCanvas, { onResize: () => { captureAspect(clone); updateExpandedSize() } })
       clone.className = "popupable-clone"
-      clone.style.imageRendering = baseStyles.imageRendering
+      if (baseStyles) clone.style.imageRendering = baseStyles.imageRendering
     } else if (cloneIsVideo) {
       clone = document.createElement("video")
       clone.className = "popupable-clone"
@@ -760,12 +822,12 @@
       clone = new Image()
       clone.className = "popupable-clone"
       if (isActiveClone) clone.src = cloneSrc
-      clone.style.imageRendering = baseStyles.imageRendering
+      if (baseStyles) clone.style.imageRendering = baseStyles.imageRendering
     }
-    const baseIsMedia = base.tagName === "IMG" || base.tagName === "VIDEO" || base.tagName === "CANVAS"
+    const baseIsMedia = ["IMG", "VIDEO", "CANVAS"].includes(base?.tagName)
     clone.style.objectFit = baseIsMedia ? baseStyles.objectFit : "cover"
     if (baseIsMedia) clone.style.objectPosition = baseStyles.objectPosition
-    clone.style.background = baseStyles.background
+    if (baseStyles) clone.style.background = baseStyles.background
     cloneContainer.append(clone)
     const captureAspect = el => {
       const w = sourceWidth(el)
@@ -787,7 +849,7 @@
       if (layerCanvas) {
         cloneLayer = createCanvasMirror(layerCanvas, { onResize: () => { captureAspect(cloneLayer); updateExpandedSize() } })
         cloneLayer.className = "popupable-clone-layer"
-        cloneLayer.style.imageRendering = styles.imageRendering
+        if (styles) cloneLayer.style.imageRendering = styles.imageRendering
       } else if (layerIsVideo) {
         cloneLayer = document.createElement("video")
         cloneLayer.className = "popupable-clone-layer"
@@ -804,7 +866,7 @@
         cloneLayer = new Image()
         cloneLayer.className = "popupable-clone-layer"
         if (isActiveClone) cloneLayer.src = layerSrc
-        cloneLayer.style.imageRendering = styles.imageRendering
+        if (styles) cloneLayer.style.imageRendering = styles.imageRendering
       }
       cloneContainer.append(cloneLayer)
       if (cloneLayer.tagName === "VIDEO") {
@@ -816,8 +878,8 @@
       }
 
       if (clone.style.objectFit === "fill" && clone.tagName === "IMG") {
-        const rect = original.getBoundingClientRect()
-        if (original.naturalWidth && original.naturalHeight && Math.abs(rect.width / rect.height - original.naturalWidth / original.naturalHeight) < 0.01) {
+        const rect = frame.getBoundingClientRect()
+        if (frame.naturalWidth && frame.naturalHeight && Math.abs(rect.width / rect.height - frame.naturalWidth / frame.naturalHeight) < 0.01) {
           clone.style.objectFit = "cover"
         }
       }
@@ -827,13 +889,13 @@
       source = clone
     }
 
-    if (video && original.tagName === "VIDEO" && base === original) {
+    if (video && original?.tagName === "VIDEO" && base === original) {
       if (cloneIsVideo) clone.currentTime = original.currentTime
       wasPlaying = !original.paused
       original.pause()
     }
 
-    const attrSpec = inheritAttr(original, "data-popupable-attr")
+    const attrSpec = settings.attr
     let explicitControls = false
     if (typeof attrSpec === "string") {
       for (const part of attrSpec.split(",")) {
@@ -859,15 +921,17 @@
     }
 
     let content
-    const contentSelector = inheritStringAttr(original, "data-popupable-content")
+    const contentSelector = settings.content
     if (contentSelector) {
       let contentSource
-      if (contentSelector === "next") {
+      if (contentSelector.nodeType) {
+        contentSource = contentSelector
+      } else if (original && contentSelector === "next") {
         contentSource = original.nextElementSibling
-      } else if (contentSelector === "prev") {
+      } else if (original && contentSelector === "prev") {
         contentSource = original.previousElementSibling
       } else {
-        const root = original.getRootNode?.() ?? document
+        const root = original?.getRootNode?.() ?? document
         try { contentSource = root.getElementById?.(contentSelector) || root.querySelector(contentSelector) } catch {}
       }
       if (contentSource) {
@@ -1025,18 +1089,22 @@
     }
 
     Object.assign(cloneObj, {
-      id: original.dataset.popupable,
+      id: settings.id,
+      item: settings.item,
+      settings,
       original,
+      frame,
+      sizeSource: cloneLayer || original || clone,
       cloneContainer,
       clone,
       cloneLayer,
-      maintainAspect: inheritAttr(original, "data-popupable-maintain-aspect"),
-      noUpscale: inheritAttr(original, "data-popupable-no-upscale"),
-      counter: inheritAttr(original, "data-popupable-counter"),
-      thumbnails: inheritAttr(original, "data-popupable-thumbnails"),
-      looping: inheritAttr(original, "data-popupable-looping"),
-      fixedContentHeight: inheritAttr(original, "data-popupable-fixed-content-height"),
-      order: parsePopupableOrder(inheritStringAttr(original, "data-popupable-order")),
+      maintainAspect: settings.maintainAspect,
+      noUpscale: settings.noUpscale,
+      counter: settings.counter,
+      thumbnails: settings.thumbnails,
+      looping: settings.looping,
+      fixedContentHeight: settings.fixedContentHeight,
+      order: parsePopupableOrder(settings.order),
       animationName,
       animation,
       triggerDecode,
@@ -1179,66 +1247,60 @@
       return
     }
 
+    const base = { element: original, src: getElementSrc(original) }
+    const groupEl = ancestorClosest(original, "[data-popupable-group]")
+    const groupRaw = groupEl?.getAttribute("data-popupable-group")
+    const groupValue = groupRaw && groupRaw !== "false" ? groupRaw : null
+    if (!groupValue) return launch(createState(), [elementSettings(original)], 0, base)
+
+    const grouped = []
+    const seen = new Set()
+    const searchRoot = original.getRootNode?.() ?? document
+    for (const container of searchRoot.querySelectorAll(`[data-popupable-group="${groupValue}"]`)) {
+      if (container.hasAttribute("data-popupable") && !seen.has(container)) {
+        seen.add(container)
+        grouped.push(container)
+      }
+      for (const el of container.querySelectorAll("[data-popupable]")) {
+        if (seen.has(el)) continue
+        const ownGroup = el.getAttribute("data-popupable-group")
+        if ((ownGroup === null || ownGroup === groupValue) && ancestorClosest(el, "[data-popupable-group]") === container) {
+          seen.add(el)
+          grouped.push(el)
+        }
+      }
+    }
+    launch(createState({ gallery: true }), grouped.map(el => elementSettings(el)), grouped.indexOf(original), base)
+  })
+
+  function createState({ gallery = false, root = null, captureKeys = false } = {}) {
+    return { transition: {}, listeners: [], gallery, root, captureKeys }
+  }
+
+  async function launch(popupState, items, index, base) {
     if (activePopup) {
       closePopupable()
     }
 
     const loadToken = ++popupLoadToken
 
-    activePopup = {
-      transition: {},
-      listeners: []
-    }
-    const popupState = activePopup
+    activePopup = popupState
 
     const cloneList = document.createElement("div")
     cloneList.className = "popupable-clones"
 
-    const cloneObj = cloneElement(original)
+    const cloneObj = cloneElement(items[index], base, true)
     const { cloneContainer, content } = cloneObj
 
     let group
-    const groupEl = ancestorClosest(original, "[data-popupable-group]")
-    const groupRaw = groupEl?.getAttribute("data-popupable-group")
-    const groupValue = groupRaw && groupRaw !== "false" ? groupRaw : null
-    if (groupValue) {
-      const grouped = []
-      const seen = new Set()
-      const searchRoot = original.getRootNode?.() ?? document
-      for (const container of searchRoot.querySelectorAll(`[data-popupable-group="${groupValue}"]`)) {
-        if (container.hasAttribute("data-popupable") && !seen.has(container)) {
-          seen.add(container)
-          grouped.push(container)
-        }
-        for (const el of container.querySelectorAll("[data-popupable]")) {
-          if (seen.has(el)) continue
-          const ownGroup = el.getAttribute("data-popupable-group")
-          if ((ownGroup === null || ownGroup === groupValue) && ancestorClosest(el, "[data-popupable-group]") === container) {
-            seen.add(el)
-            grouped.push(el)
-          }
-        }
-      }
-      if (grouped.length) {
-        group = []
-        for (const [i, orig] of grouped.entries()) {
-          if (orig === original) {
-            group.push(cloneObj)
-            group.currentIndex = i
-            cloneList.append(cloneContainer)
-          } else {
-            const clone = cloneElement(orig, original)
-            clone.cloneContainer.style.display = "none"
-            group.push(clone)
-            cloneList.append(clone.cloneContainer)
-          }
-        }
-        for (const [i, clone] of group.entries()) {
-          if (!clone.content) continue
-          const index = i - group.currentIndex
-          if (index > 0) clone.content.classList.add("popupable-content-after")
-          else if (index < 0) clone.content.classList.add("popupable-content-before")
-        }
+    if (popupState.gallery) {
+      group = items.map((settings, i) => i === index ? cloneObj : cloneElement(settings, base, false))
+      group.currentIndex = index
+      for (const clone of group) {
+        if (clone !== cloneObj) clone.cloneContainer.style.display = "none"
+        cloneList.append(clone.cloneContainer)
+        if (!clone.content || clone === cloneObj) continue
+        clone.content.classList.add(group.indexOf(clone) > index ? "popupable-content-after" : "popupable-content-before")
       }
     } else {
       cloneList.append(cloneContainer)
@@ -1253,11 +1315,13 @@
     viewportLayer.className = "popupable-viewport"
 
     let contentContainer
-    if (content || (group && group.some(c => c.content))) {
+    function createContentContainer() {
       contentContainer = document.createElement("div")
       contentContainer.classList = "popupable-content-container"
       if (cloneObj.fixedContentHeight) contentContainer.classList.add("popupable-content-fixed-height")
+      return contentContainer
     }
+    if (content || (group && group.some(c => c.content))) createContentContainer()
 
     let header, footer, counter, thumbnailsContainer, thumbnailItems, hasPositionedThumbnails, goNext, goPrev, lastWheelNavAt, recalculateVisible
     const orderPlacement = {}
@@ -1270,53 +1334,53 @@
       if (cloneObj.thumbnails) {
         thumbnailsContainer = document.createElement("div")
         thumbnailsContainer.className = "popupable-thumbnails"
-        thumbnailItems = group.map((entry, i) => {
-          let thumbnail
-          const thumbAttr = inheritAttr(entry.original, "data-popupable-thumb")
-          const thumbSrc = typeof thumbAttr === "string" ? thumbAttr : null
-          if (entry.video) {
-            const posterAttr = inheritAttr(entry.original, "data-popupable-poster")
-            const poster = (typeof posterAttr === "string" ? posterAttr : null) || (entry.original.tagName === "VIDEO" ? entry.original.getAttribute("poster") : null)
-            if (thumbSrc || poster) {
-              thumbnail = new Image()
-              thumbnail.src = thumbSrc || poster
-            } else {
-              thumbnail = document.createElement("video")
-              thumbnail.src = inheritStringAttr(entry.original, "data-popupable-src") || getElementSrc(entry.original)
-              thumbnail.muted = true
-              thumbnail.playsInline = true
-              thumbnail.preload = "metadata"
-              thumbnail.disablePictureInPicture = true
-              thumbnail.disableRemotePlayback = true
-            }
-          } else {
-            const src = thumbSrc || inheritStringAttr(entry.original, "data-popupable-src") || getElementSrc(entry.original)
-            if (!src && entry.original.tagName === "CANVAS") {
-              thumbnail = createCanvasMirror(entry.original, { fps: 10 })
-              thumbnail.popupableStartMirror()
-            } else {
-              thumbnail = new Image()
-              thumbnail.src = src
-            }
-          }
-          thumbnail.className = "popupable-thumbnail"
-          thumbnail.dataset.thumbnailIndex = i
-          thumbnailsContainer.append(thumbnail)
-          return thumbnail
-        })
+        thumbnailItems = group.map(createThumbnail)
       }
 
-      const looping = cloneObj.looping && group.length > 1
+      function createThumbnail(entry, i) {
+        let thumbnail
+        const { thumb: thumbSrc, src: popupableSrc, elementSrc } = entry.settings
+        if (entry.video) {
+          const poster = entry.settings.poster || (entry.original?.tagName === "VIDEO" ? entry.original.getAttribute("poster") : null)
+          if (thumbSrc || poster) {
+            thumbnail = new Image()
+            thumbnail.src = thumbSrc || poster
+          } else {
+            thumbnail = document.createElement("video")
+            thumbnail.src = popupableSrc || elementSrc
+            thumbnail.muted = true
+            thumbnail.playsInline = true
+            thumbnail.preload = "metadata"
+            thumbnail.disablePictureInPicture = true
+            thumbnail.disableRemotePlayback = true
+          }
+        } else {
+          const src = thumbSrc || popupableSrc || elementSrc
+          if (!src && entry.original?.tagName === "CANVAS") {
+            thumbnail = createCanvasMirror(entry.original, { fps: 10 })
+            thumbnail.popupableStartMirror()
+          } else {
+            thumbnail = new Image()
+            thumbnail.src = src
+          }
+        }
+        thumbnail.className = "popupable-thumbnail"
+        thumbnail.dataset.thumbnailIndex = i
+        thumbnailsContainer.append(thumbnail)
+        return thumbnail
+      }
+
+      const isLooping = () => cloneObj.looping && group.length > 1
 
       viewportLayer.innerHTML = `
-        <div class="popupable-button-container popupable-prev-container${!looping && !group.currentIndex ? " popupable-button-disabled" : ""}">
+        <div class="popupable-button-container popupable-prev-container${!isLooping() && !group.currentIndex ? " popupable-button-disabled" : ""}">
           <div class="popupable-button popupable-prev">
             <svg width="24px" height="24px" viewBox="0 -960 960 960" fill="currentColor">
               <path d="m313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z"/>
             </svg>
           </div>
         </div>
-        <div class="popupable-button-container popupable-next-container${!looping && group.currentIndex === group.length - 1 ? " popupable-button-disabled" : ""}">
+        <div class="popupable-button-container popupable-next-container${!isLooping() && group.currentIndex === group.length - 1 ? " popupable-button-disabled" : ""}">
           <div class="popupable-button popupable-next">
             <svg width="24px" height="24px" viewBox="0 -960 960 960" fill="currentColor">
               <path d="M647-440H160v-80h487L423-744l57-56 320 320-320 320-57-56 224-224Z"/>
@@ -1351,29 +1415,9 @@
         prev.classList.remove("popupable-button-inactive")
       }
 
-      recalculateVisible = async () => {
-        for (const clone of group) {
-          if (clone._zoomedClassTimer) {
-            clearTimeout(clone._zoomedClassTimer)
-            clone._zoomedClassTimer = undefined
-            clone.cloneContainer.classList.remove("popupable-zoomed")
-            clone.cloneContainer.style.transitionDuration = ""
-          }
-        }
-        const current = group[group.currentIndex]
-        if (popupState.switchIndex !== group.currentIndex && !popupState.switchEventQueued) {
-          popupState.switchEventQueued = true
-          queueMicrotask(() => {
-            popupState.switchEventQueued = false
-            if (popupState.switchIndex === group.currentIndex) return
-            const previous = group[popupState.switchIndex]?.original
-            popupState.switchIndex = group.currentIndex
-            group[group.currentIndex].original.dispatchEvent(new CustomEvent("popupable:switch", { bubbles: true, composed: true, detail: { popup, previous, index: group.currentIndex } }))
-          })
-        }
-        current.markAsActiveInGroup()
-        prev.classList.toggle("popupable-button-disabled", !looping && !group.currentIndex)
-        next.classList.toggle("popupable-button-disabled", !looping && group.currentIndex === group.length - 1)
+      function layoutGroup() {
+        prev.classList.toggle("popupable-button-disabled", !isLooping() && !group.currentIndex)
+        next.classList.toggle("popupable-button-disabled", !isLooping() && group.currentIndex === group.length - 1)
         for (const [i, clone] of group.entries()) {
           const index = i - group.currentIndex
           clone.cloneContainer.style.setProperty("--popupable-offset-multiplier", index)
@@ -1391,13 +1435,37 @@
             }
           }
         }
+        if (counter) {
+          counter.textContent = `${group.currentIndex + 1} / ${group.length}`
+        }
+      }
+
+      recalculateVisible = async () => {
+        for (const clone of group) {
+          if (clone._zoomedClassTimer) {
+            clearTimeout(clone._zoomedClassTimer)
+            clone._zoomedClassTimer = undefined
+            clone.cloneContainer.classList.remove("popupable-zoomed")
+            clone.cloneContainer.style.transitionDuration = ""
+          }
+        }
+        const current = group[group.currentIndex]
+        if (popupState.switchIndex !== group.currentIndex && !popupState.switchEventQueued) {
+          popupState.switchEventQueued = true
+          queueMicrotask(() => {
+            popupState.switchEventQueued = false
+            if (popupState.switchIndex === group.currentIndex) return
+            const previous = group[popupState.switchIndex]?.item
+            popupState.switchIndex = group.currentIndex
+            emit(group[group.currentIndex].original ?? popupState.original, "popupable:switch", { popup, previous, index: group.currentIndex })
+          })
+        }
+        current.markAsActiveInGroup()
+        layoutGroup()
         if (current.id) {
           popup.id = current.id
         } else {
           popup.removeAttribute("id")
-        }
-        if (counter) {
-          counter.textContent = `${group.currentIndex + 1} / ${group.length}`
         }
         if (thumbnailItems) {
           for (const [i, thumbnail] of thumbnailItems.entries()) {
@@ -1468,7 +1536,7 @@
 
       goNext = () => {
         if (group.currentIndex >= group.length - 1) {
-          if (looping) pauseAndSwitch(0)
+          if (isLooping()) pauseAndSwitch(0)
           return
         }
         pauseAndSwitch(group.currentIndex + 1)
@@ -1476,10 +1544,86 @@
 
       goPrev = () => {
         if (group.currentIndex <= 0) {
-          if (looping) pauseAndSwitch(group.length - 1)
+          if (isLooping()) pauseAndSwitch(group.length - 1)
           return
         }
         pauseAndSwitch(group.currentIndex - 1)
+      }
+
+      let pendingIndex = null
+      popupState.goTo = index => {
+        if (popupState.state === "zoomed") popupState.unzoom()
+        if (!popup.classList.contains("popupable-open")) pendingIndex = index
+        else if (index !== group.currentIndex) pauseAndSwitch(index)
+      }
+      popupState.applyPendingIndex = () => {
+        const index = pendingIndex
+        pendingIndex = null
+        if (index !== null) popupState.goTo(index)
+      }
+
+      popupState.append = items => {
+        for (const settings of items) {
+          const clone = cloneElement(settings, base, false)
+          if (!popup.classList.contains("popupable-open")) clone.cloneContainer.style.display = "none"
+          group.push(clone)
+          cloneList.append(clone.cloneContainer)
+          if (thumbnailsContainer) thumbnailItems.push(createThumbnail(clone, group.length - 1))
+          if (!clone.content) continue
+          if (!contentContainer) {
+            popupState.contentContainer = createContentContainer()
+            layoutUi()
+          }
+          contentContainer.append(clone.content)
+          if (!popup.isConnected) continue
+          popupState.contentObserver ??= new ResizeObserver(updateExpandedSize)
+          popupState.contentObserver.observe(clone.content)
+        }
+        layoutGroup()
+        if (activePopup !== popupState || (popupState.state !== "open" && popupState.state !== "zoomed")) return
+        updateExpandedSize()
+        buildDecodeQueue(popupState)
+      }
+
+      popupState.handleKey = e => {
+        if (activePopup.state === "zoomed") return
+        switch (e.key) {
+          case "ArrowRight":
+          case "ArrowDown":
+          case "PageDown":
+          case "d":
+          case "s":
+            goNext()
+            break
+          case "ArrowLeft":
+          case "ArrowUp":
+          case "PageUp":
+          case "a":
+          case "w":
+            goPrev()
+            break
+          case "Home":
+            group.currentIndex = 0
+            recalculateVisible()
+            break
+          case "End":
+            group.currentIndex = group.length - 1
+            recalculateVisible()
+            break
+          case "0":
+          case "1":
+          case "2":
+          case "3":
+          case "4":
+          case "5":
+          case "6":
+          case "7":
+          case "8":
+          case "9":
+            group.currentIndex = Math.min(Math.max(Number(e.key), 1) - 1, group.length - 1)
+            recalculateVisible()
+            break
+        }
       }
 
       activePopup.listeners.push(
@@ -1496,46 +1640,7 @@
         {
           target: document,
           event: "keydown",
-          func: e => {
-            if (activePopup.state === "zoomed") return
-            switch (e.key) {
-              case "ArrowRight":
-              case "ArrowDown":
-              case "PageDown":
-              case "d":
-              case "s":
-                goNext()
-                break
-              case "ArrowLeft":
-              case "ArrowUp":
-              case "PageUp":
-              case "a":
-              case "w":
-                goPrev()
-                break
-              case "Home":
-                group.currentIndex = 0
-                recalculateVisible()
-                break
-              case "End":
-                group.currentIndex = group.length - 1
-                recalculateVisible()
-                break
-              case "0":
-              case "1":
-              case "2":
-              case "3":
-              case "4":
-              case "5":
-              case "6":
-              case "7":
-              case "8":
-              case "9": 
-                group.currentIndex = Math.min(Math.max(Number(e.key), 1) - 1, group.length - 1)
-                recalculateVisible()
-                break
-            }
-          }
+          func: popupState.handleKey
         },
         {
           target: document,
@@ -1681,7 +1786,7 @@
                 return
               }
 
-              const thumbnail = document.elementFromPoint(e.clientX, e.clientY)?.closest?.(".popupable-thumbnail")
+              const thumbnail = popup.getRootNode().elementFromPoint(e.clientX, e.clientY)?.closest?.(".popupable-thumbnail")
               if (!thumbnail) return
               group.currentIndex = Number(thumbnail.dataset.thumbnailIndex)
               recalculateVisible()
@@ -1801,15 +1906,6 @@
       }
     }
 
-    const enabledOrderItems = {
-      counter: !!counter,
-      content: !!contentContainer,
-      thumbnails: !!thumbnailsContainer
-    }
-
-    const topOrder = cloneObj.order.top.filter(token => enabledOrderItems[token])
-    const bottomOrder = cloneObj.order.bottom.filter(token => enabledOrderItems[token])
-
     header = document.createElement("div")
     header.className = "popupable-header"
 
@@ -1830,12 +1926,14 @@
       }
     }
 
-    for (const token of topOrder) {
-      appendOrderedUiItem(header, token)
-    }
-
-    for (const token of bottomOrder) {
-      appendOrderedUiItem(footer, token)
+    function layoutUi() {
+      for (const token of cloneObj.order.top) {
+        appendOrderedUiItem(header, token)
+      }
+      for (const token of cloneObj.order.bottom) {
+        appendOrderedUiItem(footer, token)
+      }
+      header.append(closeContainer)
     }
 
     viewportLayer.append(header)
@@ -1850,30 +1948,30 @@
       closeContainer.classList.add("popupable-button-inactive")
     }
 
-    header.append(closeContainer)
+    layoutUi()
 
     popup.append(cloneList, viewportLayer)
 
-    Object.assign(popupState, cloneObj, { popup, group, contentContainer, thumbnailsContainer, orderPlacement, closeContainer, goNext, goPrev, switchIndex: group?.currentIndex })
+    Object.assign(popupState, cloneObj, { popup, group, contentContainer, thumbnailsContainer, orderPlacement, closeContainer, goNext, goPrev, switchIndex: group?.currentIndex, original: base.element })
 
-    ensureShadowStyles(original)
+    if (!popupState.root) ensureShadowStyles(base.element)
     const loadingTimer = setTimeout(() => {
-      if (loadToken === popupLoadToken) original.classList.add("popupable-loading")
+      if (loadToken === popupLoadToken) markSource(popupState, "popupable-loading")
     }, 250)
     await popupState.triggerDecode()
     clearTimeout(loadingTimer)
-    original.classList.remove("popupable-loading")
+    unmarkSource(popupState, "popupable-loading")
     if (loadToken !== popupLoadToken || activePopup !== popupState || popupState.state === "close") {
       return
     }
 
     cloneContainer.classList.add("popupable-block-transitions")
-    if (cloneObj.animation.hideSource) original.classList.add("popupable-hide")
-    else original.classList.add("popupable-source-open")
+    markSource(popupState, cloneObj.animation.hideSource ? "popupable-hide" : "popupable-source-open")
     if (cloneObj.animation.crossfade) popup.classList.add("popupable-crossfade")
     if (cloneObj.animation.fade) popup.classList.add("popupable-fade")
-    document.body.append(popup)
-    setCloneToOriginalRect(cloneContainer, original)
+    const container = popupState.root ?? document.body
+    container.append(popup)
+    setCloneToOriginalRect(cloneContainer, base.element)
     if (cloneObj.video) {
       cloneObj.source.play().catch(() => {})
     }
@@ -2313,7 +2411,7 @@
               e.target.classList.contains("popupable-viewport") ||
               e.target.classList.contains("popupable-container"))) ||
           (e.target.classList.contains("popupable-container") &&
-            mouseDownTarget === activePopup.original.parentElement)
+            mouseDownTarget === activePopup.original?.parentElement)
         )
       ) return
 
@@ -2352,9 +2450,9 @@
 
       openPopupable(activePopup)
     })
-  })
+  }
 
-  document.addEventListener("keydown", e => {
+  function handleCloseKey(e) {
     if (activePopup && (e.key === "Escape" || e.key === "Backspace" || e.key === " " || e.key === "Delete")) {
       if (activePopup.state === "zoomed") {
         activePopup.unzoom()
@@ -2362,7 +2460,60 @@
       }
       closePopupable()
     }
-  })
+  }
+
+  document.addEventListener("keydown", handleCloseKey)
+
+  const capturedKeys = new Set
+  function captureKey(e) {
+    const capturing = activePopup?.captureKeys && activePopup.popup?.isConnected
+    const held = e.type === "keyup" && capturedKeys.delete(e.code)
+    if (!capturing && !held) return
+    e.stopImmediatePropagation()
+    if (e.type !== "keydown") return
+    capturedKeys.add(e.code)
+    blockKeys(e)
+    if (activePopup.popup.classList.contains("popupable-open")) activePopup.handleKey?.(e)
+    handleCloseKey(e)
+  }
+  for (const type of ["keydown", "keypress", "keyup"]) window.addEventListener(type, captureKey, true)
+
+  window.popupable = {
+    open(items, { index = 0, from = null, root = null, captureKeys = false, ...defaults } = {}) {
+      const gallery = Array.isArray(items)
+      const list = gallery ? items : [items]
+      if (!list[index]) throw new RangeError(`popupable: there is no item at index ${index}`)
+      if (root?.mode === "closed") throw new TypeError("popupable: root has to be an open shadow root")
+      const settings = list.map(item => itemSettings(item, defaults))
+      const element = from ?? settings[index].element
+      const state = createState({ gallery, root, captureKeys })
+      launch(state, settings, index, { element, src: element && (element.currentSrc || getElementSrc(element)) })
+
+      function requireGallery(method) {
+        if (!gallery) throw new Error(`popupable: ${method}() needs a gallery, pass open() an array to make one`)
+      }
+
+      return {
+        get element() { return state.popup },
+        get index() { return state.group?.currentIndex ?? 0 },
+        get length() { return state.group?.length ?? 1 },
+        get closed() { return !!state.removed },
+        append(items) {
+          requireGallery("append")
+          const added = (Array.isArray(items) ? items : [items]).map(item => itemSettings(item, defaults))
+          if (!state.removed) state.append(added)
+        },
+        goTo(index) {
+          requireGallery("goTo")
+          if (!state.group[index]) throw new RangeError(`popupable: there is no item at index ${index}`)
+          if (!state.removed) state.goTo(index)
+        },
+        close() {
+          if (activePopup === state) closePopupable()
+        }
+      }
+    }
+  }
 
   window.addEventListener("resize", updateExpandedSize)
   if (visualViewport) {
