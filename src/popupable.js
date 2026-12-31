@@ -2463,6 +2463,7 @@
     )
 
     popup.addEventListener("pointerup", e => {
+      const target = e.target
       if (popup._state.state === "zoomed") return
       if (e.pointerType === "touch" && (popup._state.skipOpenTouchPointerUps || 0) > 0) {
         popup._state.skipOpenTouchPointerUps--
@@ -2470,7 +2471,7 @@
       }
 
       const now = performance.now()
-      const isNav = e.target.closest(".popupable-next-container, .popupable-prev-container") != null
+      const isNav = target.closest(".popupable-next-container, .popupable-prev-container") != null
 
       if (lastUpWasNav && now - lastUpAt < 250) {
         lastUpAt = now
@@ -2488,13 +2489,13 @@
       if (
         e.button !== 0 ||
         !(
-          ((e.target.classList.contains("popupable-clone") || e.target.classList.contains("popupable-clone-layer")) &&
+          ((target.classList.contains("popupable-clone") || target.classList.contains("popupable-clone-layer")) &&
             mouseDownTarget.classList.contains("popupable-clone-container")) ||
-          (e.target == mouseDownTarget &&
-            (e.target.closest(".popupable-clone-container") ||
-              e.target.classList.contains("popupable-viewport") ||
-              e.target.classList.contains("popupable-container"))) ||
-          (e.target.classList.contains("popupable-container") &&
+          (target == mouseDownTarget &&
+            (target.closest(".popupable-clone-container") ||
+              target.classList.contains("popupable-viewport") ||
+              target.classList.contains("popupable-container"))) ||
+          (target.classList.contains("popupable-container") &&
             mouseDownTarget === activePopup.original?.parentElement)
         )
       ) return
@@ -2513,11 +2514,11 @@
             return
           }
 
-          if (current.zoomable && (e.target.classList.contains("popupable-clone") || e.target.classList.contains("popupable-clone-layer"))) {
+          if (current.zoomable && (target.classList.contains("popupable-clone") || target.classList.contains("popupable-clone-layer") || (current.compare && target === current.cloneContainer))) {
             enterZoom(state, current, e, 2)
             return
           }
-          if (current.video && current.source.controls && (e.target.classList.contains("popupable-clone") || e.target.closest(".popupable-clone-container") === current.cloneContainer)) {
+          if (current.video && current.source.controls && (target.classList.contains("popupable-clone") || target.closest(".popupable-clone-container") === current.cloneContainer)) {
             return
           }
           closePopupable()
