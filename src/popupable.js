@@ -529,7 +529,7 @@
       }
     }
 
-    if (hasOpenTransition(popup)) {
+    if (check.openEventFired && hasOpenTransition(popup)) {
       closingContainer.addEventListener("transitionend", transition.listener)
     } else {
       transition.listener()
@@ -592,24 +592,28 @@
     "popupable-loading": ["cursor", "wait"]
   }
 
+  const sourceMarks = new WeakMap
+
   function markSource(state, name) {
     if (!state.original) return
+    if (!sourceMarks.has(state.original)) sourceMarks.set(state.original, {})
+    const mark = sourceMarks.get(state.original)[name] ??= { states: new Set }
+    mark.states.add(state)
     state.original.classList.add(name)
     if (!state.root || !ROOTED_SOURCE_STYLES[name]) return
     const [property, value] = ROOTED_SOURCE_STYLES[name]
     const { style } = state.original
-    state.sourceStyles ??= new Map
-    if (!state.sourceStyles.has(name)) state.sourceStyles.set(name, [style.getPropertyValue(property), style.getPropertyPriority(property)])
+    mark.previous ??= [style.getPropertyValue(property), style.getPropertyPriority(property)]
     style.setProperty(property, value, "important")
   }
 
   function unmarkSource(state, name) {
-    if (!state.original) return
+    const marks = sourceMarks.get(state.original)
+    const mark = marks?.[name]
+    if (!mark?.states.delete(state) || mark.states.size) return
+    delete marks[name]
     state.original.classList.remove(name)
-    const previous = state.sourceStyles?.get(name)
-    if (!previous) return
-    state.sourceStyles.delete(name)
-    state.original.style.setProperty(ROOTED_SOURCE_STYLES[name][0], ...previous)
+    if (mark.previous) state.original.style.setProperty(ROOTED_SOURCE_STYLES[name][0], ...mark.previous)
   }
 
   function hasOpenTransition(popup) {
@@ -2123,6 +2127,7 @@
 
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
+        if (popupState.removed) return
         cloneContainer.classList.remove("popupable-block-transitions")
         openPopupable(popup._state)
         if (group) {
