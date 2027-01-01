@@ -1512,14 +1512,14 @@
       const isLooping = () => cloneObj.looping && group.length > 1
 
       viewportLayer.innerHTML = `
-        <div class="popupable-button-container popupable-prev-container${!isLooping() && !group.currentIndex ? " popupable-button-disabled" : ""}">
+        <div class="popupable-button-container popupable-prev-container">
           <div class="popupable-button popupable-prev">
             <svg width="24px" height="24px" viewBox="0 -960 960 960" fill="currentColor">
               <path d="m313-440 224 224-57 56-320-320 320-320 57 56-224 224h487v80H313Z"/>
             </svg>
           </div>
         </div>
-        <div class="popupable-button-container popupable-next-container${!isLooping() && group.currentIndex === group.length - 1 ? " popupable-button-disabled" : ""}">
+        <div class="popupable-button-container popupable-next-container">
           <div class="popupable-button popupable-next">
             <svg width="24px" height="24px" viewBox="0 -960 960 960" fill="currentColor">
               <path d="M647-440H160v-80h487L423-744l57-56 320 320-320 320-57-56 224-224Z"/>
@@ -1529,6 +1529,14 @@
       `
       const next = viewportLayer.querySelector(".popupable-next-container")
       const prev = viewportLayer.querySelector(".popupable-prev-container")
+
+      function updateNavDisabled() {
+        prev.classList.toggle("popupable-button-disabled", !isLooping() && !group.currentIndex)
+        next.classList.toggle("popupable-button-disabled", !isLooping() && group.currentIndex === group.length - 1)
+      }
+
+      updateNavDisabled()
+
       let navHideTimeout, navLastMoveX, navLastMoveY, navHovered
       const hideNavOnInactivity = !(navigator.maxTouchPoints > 0 || window.matchMedia("(hover: none)").matches)
 
@@ -1555,8 +1563,7 @@
       }
 
       function layoutGroup() {
-        prev.classList.toggle("popupable-button-disabled", !isLooping() && !group.currentIndex)
-        next.classList.toggle("popupable-button-disabled", !isLooping() && group.currentIndex === group.length - 1)
+        updateNavDisabled()
         for (const [i, clone] of group.entries()) {
           const index = i - group.currentIndex
           clone.cloneContainer.style.setProperty("--popupable-offset-multiplier", index)
