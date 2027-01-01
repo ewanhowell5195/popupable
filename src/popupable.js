@@ -125,7 +125,8 @@
     const viewportScale = visualViewport?.scale || 1
     const uiScale = 1 / viewportScale
     const paddingSource = activePopup.popup
-    const basePadding = parseFloat(getComputedStyle(paddingSource).getPropertyValue("--popupable-screen-padding")) || 40
+    const screenPadding = parseFloat(getComputedStyle(paddingSource).getPropertyValue("--popupable-screen-padding"))
+    const basePadding = Number.isNaN(screenPadding) ? 40 : screenPadding
     const padding = basePadding / viewportScale
     const maxW = Math.max(0, viewportWidth - padding * 2)
     const maxH = viewportHeight - padding * 2
