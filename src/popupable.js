@@ -434,7 +434,7 @@
       toOpen.applyPendingIndex?.()
     }
 
-    if (transition.duration) {
+    if (hasOpenTransition(popup)) {
       openTransitionContainer.addEventListener("transitionend", transition.listener)
     } else {
       transition.listener()
@@ -529,7 +529,7 @@
       }
     }
 
-    if (transition.duration) {
+    if (hasOpenTransition(popup)) {
       closingContainer.addEventListener("transitionend", transition.listener)
     } else {
       transition.listener()
@@ -610,6 +610,11 @@
     if (!previous) return
     state.sourceStyles.delete(name)
     state.original.style.setProperty(ROOTED_SOURCE_STYLES[name][0], ...previous)
+  }
+
+  function hasOpenTransition(popup) {
+    const styles = getComputedStyle(popup)
+    return parseFloat(styles.transitionDuration) + parseFloat(styles.transitionDelay) > 0
   }
 
   let shadowSheet
@@ -2113,9 +2118,6 @@
         if (item.content) popupState.contentObserver.observe(item.content)
       }
     }
-
-    const styles = getComputedStyle(popup)
-    popupState.transition.duration = parseFloat(styles.transitionDuration) * 1000 + parseFloat(styles.transitionDelay) * 1000
 
     popup._state = popupState
 
